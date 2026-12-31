@@ -6,7 +6,8 @@ name: CI
 #     文档-only           → 跳过 pytest
 #     代码 PR             → 按层映射（契约/打包变更即全量）
 #     合入 main           → 只跑 verify_docs（PR 已按范围验过）
-#     nightly / 手动 dispatch → 全量兜底
+#     手动 dispatch       → 全量兜底
+#     nightly（定时全量） → **2026-12-31 起停用**（见下方 on.schedule 注与 决策日志 D-168）
 #
 # 范围判定在 `项目管理/tools/ci_scope.py`（可被 tests/test_tools.py 直接钉住）。内联
 # shell 曾在 2026-10 两次与文档漂移：`packaging/README.md` 触发全量、tools 变更跑 817 条。
@@ -19,10 +20,13 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  schedule:
-    # 03:17 Asia/Shanghai（UTC 19:17）——避开整点，降低 runner 排队。
-    # 一天只跑一次全量；白天合入再多也不会累积成多次。
-    - cron: "17 19 * * *"
+  # 夜间定时全量已停用（2026-12-31，负责人指示，见 决策日志 D-168）。
+  # 恢复方式：取消下方四行注释——**随下次改代码的那次 PR 恢复**；其余机制
+  # （失败登记 issue 步骤、permissions、ci_scope 的 schedule 口径）原样保留。
+  # schedule:
+  #   # 03:17 Asia/Shanghai（UTC 19:17）——避开整点，降低 runner 排队。
+  #   # 一天只跑一次全量；白天合入再多也不会累积成多次。
+  #   - cron: "17 19 * * *"
   workflow_dispatch: # 手动触发 = 强制全量
 
 permissions:
@@ -30,7 +34,7 @@ permissions:
   issues: write # nightly 失败时登记 issue
 
 concurrency:
-  # PR 连续推送只保留最后一轮；push / nightly 各自成组，互不取消。
+  # PR 连续推送只保留最后一轮；push / dispatch 各自成组，互不取消（nightly 停用前同此）。
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -74,6 +78,7 @@ jobs:
         run: python -m pytest ${{ steps.scope.outputs.targets }}
       - name: 夜间全量失败时登记 issue
         # 夜间无人值守：红了必须有可查的落点，否则等于没跑。已有同名 open issue 就追加。
+        # 仅在 schedule 恢复后生效（当前 schedule 已注释停用，见 on 段）。
         if: failure() && github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
